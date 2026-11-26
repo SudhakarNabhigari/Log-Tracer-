@@ -1,0 +1,8 @@
+{
+  "name": "Remix Log Tracer",
+  "description": "Server Log Error Detection \u0026 Root-Cause Summarizer with NLP error grouping, anomaly detection, and evidence-based diagnostics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
