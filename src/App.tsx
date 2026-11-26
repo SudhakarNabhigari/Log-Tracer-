@@ -9,37 +9,64 @@ import {
   deleteAnalysis,
   fetchAnalysisById,
   fetchHistory,
+  fetchPipelineModules,
   rerunAnalysis,
 } from './services/api';
-import type { AnalysisHistoryItem, CompleteAnalysisResult } from './types/logTracer';
+import type {
+  AnalysisHistoryItem,
+  CompleteAnalysisResult,
+  PipelineModuleReport,
+} from './types/logTracer';
 
 export default function App() {
   const [route, setRoute] = useState<AppRoute>('landing');
   const [history, setHistory] = useState<AnalysisHistoryItem[]>([]);
   const [activeAnalysis, setActiveAnalysis] = useState<CompleteAnalysisResult | null>(null);
+  const [pipelineModules, setPipelineModules] = useState<PipelineModuleReport[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const refreshHistory = useCallback(async (selectLatestIfEmpty = false) => {
-    setLoading(true);
+  const refreshWorkspace = useCallback(async (selectLatestIfEmpty = false) => {
     setLoadError(null);
     try {
-      const items = await fetchHistory();
+      const [items, modulesData] = await Promise.all([
+        fetchHistory(),
+        fetchPipelineModules(),
+      ]);
       setHistory(items);
+      setPipelineModules(modulesData.modules);
       if (selectLatestIfEmpty && items.length > 0) {
         const latest = await fetchAnalysisById(items[0].analysisId);
         setActiveAnalysis(latest);
       }
     } catch (err: unknown) {
       setLoadError(err instanceof Error ? err.message : 'Failed to load workspace data.');
-    } finally {
-      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void refreshHistory(true);
-  }, [refreshHistory]);
+    setLoading(true);
+    void refreshWorkspace(true).finally(() => setLoading(false));
+  }, [refreshWorkspace]);
+
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshWorkspace(false);
+      if (activeAnalysis) {
+        const refreshed = await fetchAnalysisById(activeAnalysis.analysisId);
+        setActiveAnalysis(refreshed);
+      } else if (history.length > 0) {
+        const latest = await fetchAnalysisById(history[0].analysisId);
+        setActiveAnalysis(latest);
+      }
+    } catch (err: unknown) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to refresh diagnostics.');
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const handleOpenAnalysis = async (analysisId: string) => {
     setLoading(true);
@@ -58,13 +85,13 @@ export default function App() {
   const handleAnalysisComplete = async (result: CompleteAnalysisResult) => {
     setActiveAnalysis(result);
     setRoute('results');
-    await refreshHistory(false);
+    await refreshWorkspace(false);
   };
 
   const handleRerunAnalysis = async (analysisId: string) => {
     const updated = await rerunAnalysis(analysisId);
     setActiveAnalysis(updated);
-    await refreshHistory(false);
+    await refreshWorkspace(false);
     setRoute('results');
   };
 
@@ -116,7 +143,10 @@ export default function App() {
         <DashboardPage
           history={history}
           activeAnalysis={activeAnalysis}
+          pipelineModules={pipelineModules}
           loading={loading}
+          refreshing={refreshing}
+          onRefresh={handleManualRefresh}
           onNavigate={setRoute}
           onSelectAnalysis={handleOpenAnalysis}
         />
@@ -134,7 +164,10 @@ export default function App() {
         <DashboardPage
           history={history}
           activeAnalysis={null}
+          pipelineModules={pipelineModules}
           loading={loading}
+          refreshing={refreshing}
+          onRefresh={handleManualRefresh}
           onNavigate={setRoute}
           onSelectAnalysis={handleOpenAnalysis}
         />

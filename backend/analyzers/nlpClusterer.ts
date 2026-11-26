@@ -93,6 +93,8 @@ export function cosineSimilarity(a: Map<string, number>, b: Map<string, number>)
 
 export function groupSimilarErrors(records: ClassifiedLogRecord[]): {
   errorGroups: ErrorGroup[];
+  warningGroups: ErrorGroup[];
+  allIssueGroups: ErrorGroup[];
   idfMap: Map<string, number>;
 } {
   // Build TF-IDF across all records so anomaly detector can also reuse token IDF rarity
@@ -106,7 +108,12 @@ export function groupSimilarErrors(records: ClassifiedLogRecord[]): {
   });
 
   if (issueIndices.length === 0) {
-    return { errorGroups: [], idfMap: allCorpus.idfMap };
+    return {
+      errorGroups: [],
+      warningGroups: [],
+      allIssueGroups: [],
+      idfMap: allCorpus.idfMap,
+    };
   }
 
   interface ClusterAccumulator {
@@ -157,7 +164,10 @@ export function groupSimilarErrors(records: ClassifiedLogRecord[]): {
       const prevCount = bestCluster.memberIndices.length;
       bestCluster.memberIndices.push(idx);
       bestCluster.exactSignatures.add(rec.normalizedSignature);
-      if (bestCluster.category === 'Unknown / Other Errors' && recCategory !== 'Unknown / Other Errors') {
+      if (
+        bestCluster.category === 'Unknown / Other Errors' &&
+        recCategory !== 'Unknown / Other Errors'
+      ) {
         bestCluster.category = recCategory;
       }
       // Update running normalized centroid
@@ -186,17 +196,24 @@ export function groupSimilarErrors(records: ClassifiedLogRecord[]): {
     }
   }
 
-  // Sort clusters by highest severity then occurrence count
+  // Sort clusters: errors before warnings, then by highest severity, then occurrence count
   clusters.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'error' ? -1 : 1;
     const maxSevA = Math.max(...a.memberIndices.map((i) => severityRank(records[i].severity)));
     const maxSevB = Math.max(...b.memberIndices.map((i) => severityRank(records[i].severity)));
     if (maxSevB !== maxSevA) return maxSevB - maxSevA;
     return b.memberIndices.length - a.memberIndices.length;
   });
 
-  const errorGroups: ErrorGroup[] = clusters.map((cluster, idx) => {
+  let errorCounter = 0;
+  let warningCounter = 0;
+
+  const allIssueGroups: ErrorGroup[] = clusters.map((cluster, idx) => {
     const groupId = `grp-${String(idx + 1).padStart(3, '0')}`;
-    const errorId = `ERR-${String(idx + 1).padStart(3, '0')}`;
+    const errorId =
+      cluster.kind === 'error'
+        ? `ERR-${String(++errorCounter).padStart(3, '0')}`
+        : `WARN-${String(++warningCounter).padStart(3, '0')}`;
     const members = cluster.memberIndices.map((i) => records[i]);
 
     // Assign groupId to member records
@@ -265,5 +282,8 @@ export function groupSimilarErrors(records: ClassifiedLogRecord[]): {
     };
   });
 
-  return { errorGroups, idfMap: allCorpus.idfMap };
+  const errorGroups = allIssueGroups.filter((g) => g.kind === 'error');
+  const warningGroups = allIssueGroups.filter((g) => g.kind === 'warning');
+
+  return { errorGroups, warningGroups, allIssueGroups, idfMap: allCorpus.idfMap };
 }

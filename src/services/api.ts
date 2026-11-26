@@ -2,6 +2,7 @@ import type {
   AnalysisHistoryItem,
   CompleteAnalysisResult,
   JobProgressState,
+  PipelineModuleReport,
 } from '../types/logTracer';
 
 async function parseJsonOrThrow<T>(res: Response, contextLabel: string): Promise<T> {
@@ -33,6 +34,22 @@ async function parseJsonOrThrow<T>(res: Response, contextLabel: string): Promise
     }
     throw new Error(`${contextLabel}: server returned malformed JSON (HTTP ${res.status}).`);
   }
+}
+
+export async function fetchPipelineModules(): Promise<{
+  modules: PipelineModuleReport[];
+  activeJob: {
+    jobId: string;
+    fileName: string;
+    stage: string;
+    progressPercent: number;
+  } | null;
+}> {
+  const res = await fetch('/api/pipeline/modules', {
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+  });
+  return parseJsonOrThrow(res, 'Failed to load pipeline module status');
 }
 
 export async function fetchHistory(): Promise<AnalysisHistoryItem[]> {
@@ -300,4 +317,10 @@ export function formatTimestampDisplay(iso: string | null | undefined): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, ' UTC');
+}
+
+export function formatDurationMs(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || Number.isNaN(ms)) return '—';
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${(ms / 1000).toFixed(2)} s`;
 }

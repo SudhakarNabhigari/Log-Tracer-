@@ -117,6 +117,7 @@ export function listAnalyses(limit = 50): AnalysisHistoryItem[] {
       critical_count,
       unique_categories,
       summary_text,
+      json_extract(result_json, '$.processingDurationMs') AS processing_duration_ms,
       CASE WHEN source_payload IS NOT NULL THEN 1 ELSE 0 END AS can_rerun
     FROM analyses
     ORDER BY analyzed_at DESC
@@ -136,6 +137,7 @@ export function listAnalyses(limit = 50): AnalysisHistoryItem[] {
     critical_count: number;
     unique_categories: number;
     summary_text: string;
+    processing_duration_ms: number | null;
     can_rerun: number;
   }>;
 
@@ -146,6 +148,8 @@ export function listAnalyses(limit = 50): AnalysisHistoryItem[] {
     fileSizeBytes: row.file_size_bytes,
     analyzedAt: row.analyzed_at,
     status: row.status,
+    processingDurationMs:
+      typeof row.processing_duration_ms === 'number' ? row.processing_duration_ms : undefined,
     totalRecords: row.total_records,
     errorCount: row.error_count,
     warningCount: row.warning_count,
@@ -154,6 +158,60 @@ export function listAnalyses(limit = 50): AnalysisHistoryItem[] {
     summaryText: row.summary_text,
     canRerun: row.can_rerun === 1,
   }));
+}
+
+function normalizeLegacyAnalysis(parsed: CompleteAnalysisResult): CompleteAnalysisResult {
+  const existingErrors = Array.isArray(parsed.errorGroups) ? parsed.errorGroups : [];
+  const existingWarnings = Array.isArray(parsed.warningGroups) ? parsed.warningGroups : [];
+
+  const legacyWarningsInErrors = existingErrors.filter((g) => g.kind === 'warning');
+  if (legacyWarningsInErrors.length === 0 && existingWarnings.length > 0) {
+    return parsed;
+  }
+
+  const pureErrorGroups = existingErrors
+    .filter((g) => g.kind !== 'warning')
+    .map((g, i) => ({
+      ...g,
+      errorId: g.errorId || `ERR-${String(i + 1).padStart(3, '0')}`,
+    }));
+
+  const rawWarnings =
+    existingWarnings.length > 0 ? existingWarnings : legacyWarningsInErrors;
+  const pureWarningGroups = rawWarnings.map((g, i) => ({
+    ...g,
+    errorId: `WARN-${String(i + 1).padStart(3, '0')}`,
+  }));
+
+  const groupMetaById = new Map<string, { errorId: string; kind: 'error' | 'warning' }>();
+  for (const g of pureErrorGroups) {
+    groupMetaById.set(g.groupId, { errorId: g.errorId, kind: 'error' });
+  }
+  for (const g of pureWarningGroups) {
+    groupMetaById.set(g.groupId, { errorId: g.errorId, kind: 'warning' });
+  }
+
+  const normalizedHypotheses = (parsed.rootCauseHypotheses || []).map((hyp) => {
+    const meta = groupMetaById.get(hyp.groupId);
+    if (!meta) return hyp;
+    return {
+      ...hyp,
+      errorId: meta.errorId,
+      kind: hyp.kind ?? meta.kind,
+    };
+  });
+
+  return {
+    ...parsed,
+    errorGroups: pureErrorGroups,
+    warningGroups: pureWarningGroups,
+    rootCauseHypotheses: normalizedHypotheses,
+    stats: {
+      ...parsed.stats,
+      uniqueErrorGroups: pureErrorGroups.length,
+      uniqueWarningGroups: pureWarningGroups.length,
+    },
+  };
 }
 
 export function getAnalysisById(analysisId: string): CompleteAnalysisResult | null {
@@ -167,7 +225,8 @@ export function getAnalysisById(analysisId: string): CompleteAnalysisResult | nu
   if (!row) {
     return null;
   }
-  return JSON.parse(row.result_json) as CompleteAnalysisResult;
+  const parsed = JSON.parse(row.result_json) as CompleteAnalysisResult;
+  return normalizeLegacyAnalysis(parsed);
 }
 
 export function getAnalysisSourcePayload(analysisId: string): {

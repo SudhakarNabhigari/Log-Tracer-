@@ -421,15 +421,25 @@ function parseSingleLine(line: ExtractedLine): ParsedLogRecord {
   };
 }
 
-export function parseLogLines(lines: ExtractedLine[]): ParsedLogRecord[] {
+export function parseLogLinesWithStats(lines: ExtractedLine[]): {
+  records: ParsedLogRecord[];
+  skippedLines: number;
+  mergedContinuationLines: number;
+} {
   const records: ParsedLogRecord[] = [];
+  let skippedLines = 0;
+  let mergedContinuationLines = 0;
 
   for (const line of lines) {
     const trimmed = line.text.trim();
-    if (!trimmed) continue;
+    if (!trimmed) {
+      skippedLines += 1;
+      continue;
+    }
 
     // Skip obvious page header/footer artifacts in PDFs like "Page 1 of 4"
     if (line.pageNumber && /^page\s+\d+(?:\s+of\s+\d+)?$/i.test(trimmed)) {
+      skippedLines += 1;
       continue;
     }
 
@@ -440,11 +450,16 @@ export function parseLogLines(lines: ExtractedLine[]): ParsedLogRecord[] {
         const meta = extractMetadataTokens(line.text);
         if (meta.exceptionName) prev.exceptionName = meta.exceptionName;
       }
+      mergedContinuationLines += 1;
       continue;
     }
 
     records.push(parseSingleLine(line));
   }
 
-  return records;
+  return { records, skippedLines, mergedContinuationLines };
+}
+
+export function parseLogLines(lines: ExtractedLine[]): ParsedLogRecord[] {
+  return parseLogLinesWithStats(lines).records;
 }

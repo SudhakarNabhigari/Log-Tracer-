@@ -2,7 +2,9 @@ import type {
   AnalysisSummaryStats,
   ClassifiedLogRecord,
   ComponentStat,
+  ComponentVolumeStat,
   ErrorGroup,
+  KindDistributionItem,
   RootCauseHypothesis,
   TimelineBucket,
 } from '../types.ts';
@@ -169,6 +171,89 @@ export function buildDistributions(records: ClassifiedLogRecord[]): {
   return { severityDistribution, categoryDistribution };
 }
 
+export function buildKindDistribution(records: ClassifiedLogRecord[]): KindDistributionItem[] {
+  const total = records.length;
+  if (total === 0) return [];
+
+  let errorCount = 0;
+  let warningCount = 0;
+  let infoCount = 0;
+  let debugCount = 0;
+
+  for (const r of records) {
+    if (r.kind === 'error') errorCount += 1;
+    else if (r.kind === 'warning') warningCount += 1;
+    else if (r.kind === 'debug') debugCount += 1;
+    else infoCount += 1;
+  }
+
+  const items: KindDistributionItem[] = [
+    {
+      name: 'ERROR',
+      count: errorCount,
+      percentage: Number(((errorCount / total) * 100).toFixed(1)),
+    },
+    {
+      name: 'WARNING',
+      count: warningCount,
+      percentage: Number(((warningCount / total) * 100).toFixed(1)),
+    },
+    {
+      name: 'INFO',
+      count: infoCount,
+      percentage: Number(((infoCount / total) * 100).toFixed(1)),
+    },
+  ];
+
+  if (debugCount > 0) {
+    items.push({
+      name: 'DEBUG',
+      count: debugCount,
+      percentage: Number(((debugCount / total) * 100).toFixed(1)),
+    });
+  }
+
+  return items;
+}
+
+export function buildComponentVolume(records: ClassifiedLogRecord[]): ComponentVolumeStat[] {
+  const total = records.length;
+  if (total === 0) return [];
+
+  const map = new Map<
+    string,
+    { total: number; errors: number; warnings: number; infos: number; debugs: number }
+  >();
+
+  for (const r of records) {
+    let entry = map.get(r.component);
+    if (!entry) {
+      entry = { total: 0, errors: 0, warnings: 0, infos: 0, debugs: 0 };
+      map.set(r.component, entry);
+    }
+    entry.total += 1;
+    if (r.kind === 'error') entry.errors += 1;
+    else if (r.kind === 'warning') entry.warnings += 1;
+    else if (r.kind === 'debug') entry.debugs += 1;
+    else entry.infos += 1;
+  }
+
+  return Array.from(map.entries())
+    .map(([component, e]) => ({
+      component,
+      totalRecords: e.total,
+      errorCount: e.errors,
+      warningCount: e.warnings,
+      infoCount: e.infos,
+      debugCount: e.debugs,
+      percentageOfTotal: Number(((e.total / total) * 100).toFixed(1)),
+    }))
+    .sort((a, b) => {
+      if (b.totalRecords !== a.totalRecords) return b.totalRecords - a.totalRecords;
+      return b.errorCount - a.errorCount;
+    });
+}
+
 export function generateDynamicSummary(
   records: ClassifiedLogRecord[],
   errorGroups: ErrorGroup[],
@@ -176,12 +261,15 @@ export function generateDynamicSummary(
   componentAnalysis: ComponentStat[],
   timeline: TimelineBucket[],
   anomalyCount: number,
-  incidentCount: number
+  incidentCount: number,
+  warningGroups: ErrorGroup[] = []
 ): { stats: AnalysisSummaryStats; summaryText: string } {
   const totalLogEntries = records.length;
   const errorRecords = records.filter((r) => r.kind === 'error');
   const warningRecords = records.filter((r) => r.kind === 'warning');
   const criticalRecords = records.filter((r) => r.severity === 'Critical');
+  const infoOnlyRecords = records.filter((r) => r.kind === 'info');
+  const debugOnlyRecords = records.filter((r) => r.kind === 'debug');
   const infoRecords = records.filter((r) => r.kind === 'info' || r.kind === 'debug');
 
   const explicitSeverityCount = records.filter(
@@ -197,6 +285,7 @@ export function generateDynamicSummary(
   const uniqueComponents = new Set(
     [...errorRecords, ...warningRecords].map((r) => r.component)
   );
+  const allComponentsSet = new Set(records.map((r) => r.component));
 
   const timedIssues = [...errorRecords, ...warningRecords]
     .filter((r) => r.timestampMs !== null && r.timestampIso !== null)
@@ -207,15 +296,25 @@ export function generateDynamicSummary(
   const repeatedIntervalsCount = timeline.filter((b) => b.errorCount + b.warningCount >= 2).length;
   const hasTimestamps = records.some((r) => r.timestampIso !== null);
 
+  const pureErrorGroupCount = errorGroups.filter((g) => g.kind === 'error').length;
+  const pureWarningGroupCount =
+    warningGroups.length > 0
+      ? warningGroups.length
+      : errorGroups.filter((g) => g.kind === 'warning').length;
+
   const stats: AnalysisSummaryStats = {
     totalLogEntries,
     totalErrors: errorRecords.length,
     totalWarnings: warningRecords.length,
     totalCriticalEvents: criticalRecords.length,
     totalInfoRecords: infoRecords.length,
+    totalInfoOnlyRecords: infoOnlyRecords.length,
+    totalDebugRecords: debugOnlyRecords.length,
     uniqueErrorCategories: uniqueCategories.size,
     uniqueAffectedComponents: uniqueComponents.size,
-    uniqueErrorGroups: errorGroups.length,
+    totalUniqueComponents: allComponentsSet.size,
+    uniqueErrorGroups: pureErrorGroupCount,
+    uniqueWarningGroups: pureWarningGroupCount,
     anomalyCount,
     incidentCount,
     firstErrorTime,

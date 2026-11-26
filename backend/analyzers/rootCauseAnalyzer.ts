@@ -196,6 +196,7 @@ export function generateRootCauseHypotheses(
     return {
       groupId: group.groupId,
       errorId: group.errorId,
+      kind: group.kind,
       errorDescription: group.representativeMessage,
       detectionReason: `${group.detectionReason} (${group.severitySource} severity: ${group.severity}).`,
       affectedComponent: group.components.join(', '),

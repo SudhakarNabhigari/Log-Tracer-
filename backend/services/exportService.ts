@@ -11,7 +11,8 @@ function csvEscape(value: string | number | null | undefined): string {
 
 export function generateCsvReport(analysis: CompleteAnalysisResult): string {
   const headers = [
-    'Error ID',
+    'Issue Type',
+    'Group ID',
     'Severity',
     'Severity Source',
     'Category',
@@ -29,11 +30,17 @@ export function generateCsvReport(analysis: CompleteAnalysisResult): string {
     analysis.rootCauseHypotheses.map((h) => [h.groupId, h])
   );
 
+  const allGroups = [
+    ...analysis.errorGroups,
+    ...(analysis.warningGroups || []),
+  ];
+
   const rows: string[] = [headers.map(csvEscape).join(',')];
 
-  if (analysis.errorGroups.length === 0) {
+  if (allGroups.length === 0) {
     rows.push(
       [
+        'None',
         'NONE',
         'Informational',
         'explicit',
@@ -51,10 +58,11 @@ export function generateCsvReport(analysis: CompleteAnalysisResult): string {
         .join(',')
     );
   } else {
-    for (const grp of analysis.errorGroups) {
+    for (const grp of allGroups) {
       const hyp = hypothesisByGroup.get(grp.groupId);
       rows.push(
         [
+          grp.kind === 'warning' ? 'Warning' : 'Error',
           grp.errorId,
           grp.severity,
           grp.severitySource,
@@ -92,6 +100,7 @@ export function generateJsonReport(analysis: CompleteAnalysisResult): string {
       timeline: analysis.timeline,
       componentAnalysis: analysis.componentAnalysis,
       errorGroups: analysis.errorGroups,
+      warningGroups: analysis.warningGroups || [],
       rootCauseHypotheses: analysis.rootCauseHypotheses,
       incidents: analysis.incidents,
       anomalies: analysis.anomalies,
@@ -193,8 +202,8 @@ export async function generatePdfReportBuffer(
       }
     }
 
-    // Important Error Groups & Root-Cause Hypotheses
-    addSectionHeader('5. Detected Error Groups & Root-Cause Hypotheses');
+    // Important Error & Warning Groups & Root-Cause Hypotheses
+    addSectionHeader('5. Detected Error & Warning Groups & Root-Cause Hypotheses');
     if (analysis.rootCauseHypotheses.length === 0) {
       doc
         .font('Helvetica')
@@ -204,12 +213,13 @@ export async function generatePdfReportBuffer(
     } else {
       for (const hyp of analysis.rootCauseHypotheses.slice(0, 10)) {
         if (doc.y > 700) doc.addPage();
+        const kindTag = hyp.kind === 'warning' ? 'Warning' : 'Error';
         doc
           .font('Helvetica-Bold')
           .fontSize(10.5)
           .fillColor('#0F172A')
           .text(
-            `${hyp.errorId} [${hyp.severity} · ${hyp.category}] — ${hyp.occurrenceCount} occurrence(s) in ${hyp.affectedComponent}`
+            `${hyp.errorId} [${kindTag} · ${hyp.severity} · ${hyp.category}] — ${hyp.occurrenceCount} occurrence(s) in ${hyp.affectedComponent}`
           );
         doc
           .font('Helvetica')

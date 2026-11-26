@@ -9,6 +9,8 @@ import {
 import { FileExtractionError, detectSupportedFileType } from '../parsers/fileExtractor.ts';
 import {
   createJobRecord,
+  getActiveRunningJob,
+  getImplementedPipelineModules,
   getJobProgress,
   runAnalysisPipeline,
 } from '../analyzers/pipeline.ts';
@@ -36,6 +38,21 @@ export function createApiRouter(): express.Router {
       status: 'ok',
       service: 'log-tracer-api',
       timestamp: new Date().toISOString(),
+    });
+  });
+
+  router.get('/pipeline/modules', (_req, res) => {
+    const activeJob = getActiveRunningJob();
+    res.json({
+      modules: activeJob?.modules || getImplementedPipelineModules('ACTIVE'),
+      activeJob: activeJob
+        ? {
+            jobId: activeJob.jobId,
+            fileName: activeJob.fileName,
+            stage: activeJob.stage,
+            progressPercent: activeJob.progressPercent,
+          }
+        : null,
     });
   });
 
@@ -163,7 +180,7 @@ export function createApiRouter(): express.Router {
     const severity = String(req.query.severity || '').trim();
     const category = String(req.query.category || '').trim();
 
-    let groups = analysis.errorGroups;
+    let groups = analysis.errorGroups.filter((g) => g.kind === 'error');
     if (search) {
       groups = groups.filter(
         (g) =>
@@ -184,6 +201,7 @@ export function createApiRouter(): express.Router {
       analysisId: analysis.analysisId,
       totalGroups: groups.length,
       errors: groups,
+      warningGroups: analysis.warningGroups || [],
     });
   });
 

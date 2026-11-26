@@ -90,6 +90,7 @@ export interface ErrorGroup {
 export interface RootCauseHypothesis {
   groupId: string;
   errorId: string;
+  kind?: 'error' | 'warning';
   errorDescription: string;
   detectionReason: string;
   affectedComponent: string;
@@ -150,15 +151,57 @@ export interface ComponentStat {
   lastOccurrence: string | null;
 }
 
+export type ModuleExecutionStatus = 'ACTIVE' | 'COMPLETED' | 'PROCESSING' | 'FAILED' | 'NOT RUN';
+
+export interface PipelineModuleReport {
+  id: string;
+  order: number;
+  name: string;
+  sourceFile: string;
+  description: string;
+  implemented: boolean;
+  status: ModuleExecutionStatus;
+  executionResult: string;
+  durationMs: number | null;
+}
+
+export interface ExtractionStats {
+  rawLinesExtracted: number;
+  parsedRecords: number;
+  mergedContinuationLines: number;
+  skippedLines: number;
+  extractionStatus: 'completed' | 'failed';
+}
+
+export interface KindDistributionItem {
+  name: 'ERROR' | 'WARNING' | 'INFO' | 'DEBUG';
+  count: number;
+  percentage: number;
+}
+
+export interface ComponentVolumeStat {
+  component: string;
+  totalRecords: number;
+  errorCount: number;
+  warningCount: number;
+  infoCount: number;
+  debugCount: number;
+  percentageOfTotal: number;
+}
+
 export interface AnalysisSummaryStats {
   totalLogEntries: number;
   totalErrors: number;
   totalWarnings: number;
   totalCriticalEvents: number;
   totalInfoRecords: number;
+  totalInfoOnlyRecords?: number;
+  totalDebugRecords?: number;
   uniqueErrorCategories: number;
   uniqueAffectedComponents: number;
+  totalUniqueComponents?: number;
   uniqueErrorGroups: number;
+  uniqueWarningGroups?: number;
   anomalyCount: number;
   incidentCount: number;
   firstErrorTime: string | null;
@@ -176,16 +219,22 @@ export interface CompleteAnalysisResult {
   fileSizeBytes: number;
   analyzedAt: string;
   status: 'completed' | 'failed';
+  processingDurationMs?: number;
   pageCount?: number;
   canRerun: boolean;
+  extractionStats?: ExtractionStats;
   extractionNotes: string[];
   summaryText: string;
   stats: AnalysisSummaryStats;
   severityDistribution: { name: string; count: number }[];
+  kindDistribution?: KindDistributionItem[];
   categoryDistribution: { name: string; count: number }[];
   timeline: TimelineBucket[];
   componentAnalysis: ComponentStat[];
+  componentVolume?: ComponentVolumeStat[];
+  pipelineModules?: PipelineModuleReport[];
   errorGroups: ErrorGroup[];
+  warningGroups?: ErrorGroup[];
   rootCauseHypotheses: RootCauseHypothesis[];
   incidents: CandidateIncident[];
   anomalies: AnomalyFinding[];
@@ -199,6 +248,7 @@ export interface AnalysisHistoryItem {
   fileSizeBytes: number;
   analyzedAt: string;
   status: 'completed' | 'failed';
+  processingDurationMs?: number;
   totalRecords: number;
   errorCount: number;
   warningCount: number;
@@ -217,4 +267,5 @@ export interface JobProgressState {
   message: string;
   errorMessage?: string;
   updatedAt: string;
+  modules?: PipelineModuleReport[];
 }
