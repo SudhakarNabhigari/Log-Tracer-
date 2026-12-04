@@ -438,7 +438,7 @@ export function AnalysisResultsPage({ analysis }: AnalysisResultsPageProps) {
       label: `Root Cause Analysis (${analysis.rootCauseHypotheses.length})`,
       Icon: Target,
     },
-    { id: 'clusters', label: `NLP Clustering (${allIssueGroups.length})`, Icon: Network },
+    { id: 'clusters', label: `ML & TF-IDF Clusters (${analysis.mlClusters?.length ?? allIssueGroups.length})`, Icon: Network },
     {
       id: 'incidents',
       label: `Incident Correlation (${analysis.incidents.length})`,
@@ -1131,18 +1131,42 @@ export function AnalysisResultsPage({ analysis }: AnalysisResultsPageProps) {
         <section className="space-y-4">
           <div>
             <h2 className="text-base font-bold text-[#10264D]">
-              NLP Clustering Results (TF-IDF &amp; Cosine Similarity)
+              Saved K-Means Model Clusters
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Similar error and warning messages normalized and grouped separately. Expand any
-              cluster to inspect its associated log records.
+              Each uploaded record was assigned by the persisted training-time K-Means centroids. Cluster membership is exploratory and does not label a root cause.
             </p>
+          </div>
+
+          {!analysis.mlClusters?.length ? (
+            <div className="bg-white border border-[#DCE8FA] rounded-xl p-6 text-sm text-slate-600">K-Means cluster assignments are unavailable for this saved analysis.</div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {analysis.mlClusters.map((cluster) => {
+                const examples = analysis.records.filter((record) => record.mlClusterId === cluster.clusterId).slice(0, 2);
+                return (
+                  <article key={cluster.clusterId} className="bg-white border border-[#DCE8FA] rounded-xl p-4 shadow-2xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <h3 className="text-sm font-bold text-[#10264D]">K-Means cluster {cluster.clusterId}</h3>
+                      <span className="text-xs font-mono text-[#1769FF]">{cluster.recordCount.toLocaleString()} records</span>
+                    </div>
+                    <ul className="mt-3 space-y-2">
+                      {examples.map((record) => <li key={record.recordId} className="border-t border-[#EDF3FC] pt-2 text-xs text-slate-600"><span className="font-mono text-slate-400">Line {record.lineNumber} · {record.component}</span><p className="mt-1 line-clamp-2 font-mono text-[#10264D]">{record.message}</p></li>)}
+                    </ul>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="pt-4 border-t border-[#DCE8FA]">
+            <h2 className="text-base font-bold text-[#10264D]">TF-IDF Issue Pattern Groups</h2>
+            <p className="text-xs text-slate-500 mt-0.5">Supporting text similarity grouping of detected errors and warnings.</p>
           </div>
 
           {allIssueGroups.length === 0 ? (
             <div className="bg-white border border-[#DCE8FA] rounded-xl p-10 text-sm text-slate-600 text-center">
-              No NLP clusters available. The uploaded log contains no error or warning events to
-              cluster.
+              No error or warning records were found for TF-IDF issue grouping.
             </div>
           ) : (
             <div className="space-y-3">
@@ -1319,8 +1343,8 @@ export function AnalysisResultsPage({ analysis }: AnalysisResultsPageProps) {
                 Exploratory Anomaly Detection ({analysis.anomalies.length})
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Outliers, interval spikes, and component bursts flagged by Isolation Forest and
-                statistical thresholds.
+                Saved Isolation Forest outliers and statistical time-window spikes. Scores are
+                unsupervised signals and require manual review.
               </p>
             </div>
 
@@ -1486,6 +1510,7 @@ export function AnalysisResultsPage({ analysis }: AnalysisResultsPageProps) {
                       <th className="py-2.5 px-4">Timestamp</th>
                       <th className="py-2.5 px-4">Severity</th>
                       <th className="py-2.5 px-4">Component</th>
+                      <th className="py-2.5 px-4">ML assignment</th>
                       <th className="py-2.5 px-4">Original Log Message</th>
                     </tr>
                   </thead>
@@ -1508,6 +1533,11 @@ export function AnalysisResultsPage({ analysis }: AnalysisResultsPageProps) {
                         </td>
                         <td className="py-2.5 px-4 text-[#1769FF] whitespace-nowrap">
                           {rec.component}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-600 whitespace-nowrap">
+                          {rec.mlPredictedCategory
+                            ? `${rec.mlPredictedCategory}${rec.mlPredictionConfidence === undefined ? '' : ` (${(rec.mlPredictionConfidence * 100).toFixed(0)}%)`}`
+                            : `Cluster ${rec.mlClusterId ?? '—'}${rec.isAnomaly ? ` · outlier ${rec.anomalyScore}` : ''}`}
                         </td>
                         <td className="py-2.5 px-4 text-[#10264D] break-all max-w-2xl">
                           {highlightLogText(rec.rawLine, rawSearch)}

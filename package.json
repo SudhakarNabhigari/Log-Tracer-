@@ -9,7 +9,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "train:ml": "python -m ml_backend.cli train",
+    "test:backend": "node --experimental-strip-types -e \"import('./tests/backend.test.ts')\"",
+    "test:ml": "python -m unittest ml_backend.test_ml",
+    "test": "npm run test:backend && npm run test:ml"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

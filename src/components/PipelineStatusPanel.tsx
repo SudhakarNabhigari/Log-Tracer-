@@ -28,6 +28,7 @@ const MODULE_ICONS: Record<string, typeof FileText> = {
   extraction: FileText,
   parsing: Code2,
   'error-detection': AlertTriangle,
+  'ml-inference': Cpu,
   'anomaly-detection': Activity,
   'nlp-clustering': GitMerge,
   'incident-correlation': Link2,
@@ -109,7 +110,7 @@ export function PipelineStatusPanel({
                 ? isLegacyUntracked
                   ? `Showing backend module implementation status for ${activeFileName || 'selected file'}. Re-run analysis to record per-module timings.`
                   : `Module implementation and execution telemetry for ${activeFileName || 'latest upload'}.`
-                : 'All 8 backend extraction and NLP modules are active and ready to execute on upload.'}
+                : 'All 9 extraction, ML, and analysis modules are active and ready to execute on upload.'}
             </p>
           </div>
         </div>

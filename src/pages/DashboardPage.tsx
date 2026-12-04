@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
@@ -33,7 +33,9 @@ import {
   formatBytes,
   formatDurationMs,
   formatTimestampDisplay,
+  fetchModelPerformance,
   getExportUrl,
+  retrainModels,
 } from '../services/api';
 import type {
   AnalysisHistoryItem,
@@ -152,6 +154,30 @@ export function DashboardPage({
   onNavigate,
   onSelectAnalysis,
 }: DashboardPageProps) {
+  const [modelPerformance, setModelPerformance] = useState<Awaited<ReturnType<typeof fetchModelPerformance>> | null>(null);
+  const [modelTraining, setModelTraining] = useState(false);
+  const [modelTrainingMessage, setModelTrainingMessage] = useState<string | null>(null);
+  const [modelError, setModelError] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void fetchModelPerformance().then((value) => { if (active) { setModelPerformance(value); setModelError(null); } }).catch((error: unknown) => { if (active) { setModelPerformance(null); setModelError(error instanceof Error ? error.message : 'Model status unavailable.'); } });
+    return () => { active = false; };
+  }, []);
+  const handleRetrainModels = async () => {
+    setModelTraining(true);
+    setModelTrainingMessage(null);
+    try {
+      setModelPerformance(await retrainModels());
+      setModelError(null);
+      setModelTrainingMessage('Training and evaluation completed from the local development dataset.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Model training failed.';
+      setModelError(message);
+      setModelTrainingMessage(message);
+    } finally {
+      setModelTraining(false);
+    }
+  };
   const kindDistribution = useMemo(
     () => (activeAnalysis ? deriveKindDistribution(activeAnalysis) : []),
     [activeAnalysis]
@@ -235,6 +261,45 @@ export function DashboardPage({
           </button>
         </div>
       </div>
+
+      {modelPerformance && (
+        <section className="bg-white border border-[#DCE8FA] rounded-xl p-5 shadow-2xs" aria-label="Machine learning model status and evaluation">
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
+            <div>
+              <h2 className="text-base font-bold text-[#10264D]">Machine Learning Model Management</h2>
+              <p className="mt-1 text-xs text-slate-500">Isolation Forest anomaly detection · K-Means log clustering · {modelPerformance.version}</p>
+              <p className="mt-2 text-xs text-slate-600">Trained {formatTimestampDisplay(modelPerformance.trainedAt)} on {modelPerformance.dataset.name} ({modelPerformance.dataset.records.toLocaleString()} {modelPerformance.dataset.labels} records).</p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+              <div><p className="text-[11px] text-slate-500">Train / validation / test</p><p className="mt-1 font-mono font-bold text-[#10264D]">{modelPerformance.trainingMetrics.trainRecords.toLocaleString()} / {modelPerformance.trainingMetrics.validationRecords.toLocaleString()} / {modelPerformance.trainingMetrics.holdoutRecords.toLocaleString()}</p></div>
+              <div><p className="text-[11px] text-slate-500">Test records above score rule</p><p className="mt-1 font-mono font-bold text-[#10264D]">{modelPerformance.trainingMetrics.isolationForest.holdoutFlaggedCount.toLocaleString()} ({(modelPerformance.trainingMetrics.isolationForest.holdoutFlaggedFraction * 100).toFixed(1)}%)</p></div>
+              <div><p className="text-[11px] text-slate-500">K-Means test silhouette</p><p className="mt-1 font-mono font-bold text-[#10264D]">{modelPerformance.trainingMetrics.kMeans.holdoutSilhouette?.toFixed(3) ?? 'Unavailable'}</p></div>
+              <div><p className="text-[11px] text-slate-500">Clusters in selected analysis</p><p className="mt-1 font-mono font-bold text-[#10264D]">{activeAnalysis?.mlClusters?.length ?? '—'}</p></div>
+            </div>
+            <button type="button" onClick={handleRetrainModels} disabled={modelTraining} className="inline-flex items-center justify-center gap-2 px-3 py-2 bg-[#F4F8FF] border border-[#DCE8FA] text-[#10264D] text-xs font-semibold rounded-lg disabled:opacity-60">
+              <RefreshCw className={`w-3.5 h-3.5 ${modelTraining ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {modelTraining ? 'Training…' : 'Retrain models'}
+            </button>
+          </div>
+          <p className="mt-3 border-t border-[#EDF3FC] pt-3 text-[11px] text-slate-500">Unsupervised diagnostics only: these figures are not accuracy, precision, recall, or confirmed incident labels. Feature importance is unavailable for this Isolation Forest pipeline.</p>
+          {modelPerformance.supervisedEvaluation && (
+            <div className="mt-4 overflow-x-auto">
+              <h3 className="text-xs font-bold text-[#10264D] mb-2">Supervised algorithm comparison on supplied labels</h3>
+              <table className="w-full text-left text-xs">
+                <thead><tr className="border-b border-[#DCE8FA] text-slate-500"><th className="py-2 pr-4">Algorithm</th><th className="py-2 px-2">Accuracy</th><th className="py-2 px-2">Precision</th><th className="py-2 px-2">Recall</th><th className="py-2 px-2">F1</th><th className="py-2 px-2">ROC-AUC</th><th className="py-2 px-2">CV F1</th></tr></thead>
+                <tbody>{modelPerformance.supervisedEvaluation.models.map((model) => <tr key={model.name} className="border-b border-[#EDF3FC]"><td className="py-2 pr-4 font-semibold text-[#10264D]">{model.name}</td><td className="py-2 px-2 font-mono">{model.accuracy.toFixed(3)}</td><td className="py-2 px-2 font-mono">{model.precisionWeighted.toFixed(3)}</td><td className="py-2 px-2 font-mono">{model.recallWeighted.toFixed(3)}</td><td className="py-2 px-2 font-mono">{model.f1Weighted.toFixed(3)}</td><td className="py-2 px-2 font-mono">{model.rocAuc?.toFixed(3) ?? 'N/A'}</td><td className="py-2 px-2 font-mono">{model.crossValidationF1WeightedMean?.toFixed(3) ?? 'N/A'}</td></tr>)}</tbody>
+              </table>
+              <p className="mt-2 text-[11px] text-slate-500">{modelPerformance.supervisedEvaluation.sampleCount} labeled records; {modelPerformance.supervisedEvaluation.evaluationMethod}. Metrics are shown only when a local labeled dataset was supplied.</p>
+            </div>
+          )}
+          {modelTrainingMessage && <p role="status" className="mt-2 text-xs text-slate-600">{modelTrainingMessage}</p>}
+        </section>
+      )}
+      {modelError && (
+        <section role="alert" className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">
+          Saved ML model status is unavailable: {modelError} Use the documented local training command or retrain after providing the development dataset.
+        </section>
+      )}
 
       {/* Empty State when no file has been analyzed yet */}
       {history.length === 0 || !activeAnalysis ? (

@@ -52,6 +52,58 @@ export async function fetchPipelineModules(): Promise<{
   return parseJsonOrThrow(res, 'Failed to load pipeline module status');
 }
 
+export interface ModelPerformanceSummary {
+  status: string;
+  version: string;
+  trainedAt: string;
+  dataset: { name: string; records: number; labels: string };
+  trainingMetrics: {
+    evaluationType: string;
+    datasetRecords: number;
+    trainRecords: number;
+    validationRecords: number;
+    holdoutRecords: number;
+    trainingSeconds: number;
+    isolationForest: { holdoutFlaggedCount: number; holdoutFlaggedFraction: number; contaminationAssumption: number };
+    kMeans: { clusters: number; validationSilhouette: number | null; holdoutSilhouette: number | null };
+    labelAvailability: string;
+  };
+  supervisedEvaluation: null | {
+    evaluationMethod: string;
+    sampleCount: number;
+    classLabels: string[];
+    models: Array<{
+      name: string;
+      accuracy: number;
+      precisionWeighted: number;
+      recallWeighted: number;
+      f1Weighted: number;
+      rocAuc: number | null;
+      crossValidationF1WeightedMean: number | null;
+      crossValidationF1WeightedStd: number | null;
+      trainingSeconds: number;
+    }>;
+  };
+}
+
+export async function fetchModelPerformance(): Promise<ModelPerformanceSummary> {
+  const res = await fetch('/api/model-performance', {
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+  });
+  return parseJsonOrThrow<ModelPerformanceSummary>(res, 'Failed to load model evaluation');
+}
+
+export async function retrainModels(): Promise<ModelPerformanceSummary> {
+  const res = await fetch('/api/models/train', {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+  });
+  await parseJsonOrThrow<unknown>(res, 'Failed to train models');
+  return fetchModelPerformance();
+}
+
 export async function fetchHistory(): Promise<AnalysisHistoryItem[]> {
   const res = await fetch('/api/analyses', {
     headers: { Accept: 'application/json' },

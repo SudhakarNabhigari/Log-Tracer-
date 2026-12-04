@@ -8,7 +8,8 @@ import type {
 } from '../types.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
-const DB_PATH = path.resolve(DATA_DIR, 'log_tracer.db');
+// The historical database is preserved untouched; new app activity goes to a separate copy.
+const DB_PATH = path.resolve(process.env.LOG_TRACER_DB_PATH || DATA_DIR + path.sep + 'log_tracer_app.db');
 
 let dbInstance: DatabaseSync | null = null;
 

@@ -104,6 +104,18 @@ export function generateJsonReport(analysis: CompleteAnalysisResult): string {
       rootCauseHypotheses: analysis.rootCauseHypotheses,
       incidents: analysis.incidents,
       anomalies: analysis.anomalies,
+      mlModel: analysis.mlModel || null,
+      mlClusters: analysis.mlClusters || [],
+      suspiciousRecords: analysis.records.filter((record) => record.isAnomaly).map((record) => ({
+        recordId: record.recordId,
+        lineNumber: record.lineNumber,
+        pageNumber: record.pageNumber,
+        timestamp: record.timestampIso,
+        component: record.component,
+        anomalyScore: record.anomalyScore,
+        mlClusterId: record.mlClusterId,
+        rawLine: record.rawLine,
+      })),
     },
     null,
     2
@@ -182,9 +194,46 @@ export async function generatePdfReportBuffer(
       doc.text(`• ${line}`);
     }
 
+    addSectionHeader('3. Severity Distribution');
+    doc.font('Helvetica').fontSize(9.5).fillColor('#1E293B');
+    if (analysis.severityDistribution.length === 0) doc.text('Severity was not available in parsed records.');
+    for (const item of analysis.severityDistribution) doc.text(`${item.name}: ${item.count} record(s)`);
+
+    addSectionHeader('4. Saved Machine Learning Model');
+    if (!analysis.mlModel) {
+      doc.font('Helvetica').fontSize(9.5).fillColor('#475569').text('No saved ML model metadata was present in this analysis.');
+    } else {
+      const evaluation = analysis.mlModel.trainingEvaluation;
+      doc.font('Helvetica').fontSize(9.5).fillColor('#1E293B');
+      doc.text(`Model: ${analysis.mlModel.name} (${analysis.mlModel.version})`);
+      doc.text(`Evaluation: ${analysis.mlModel.evaluationType}`);
+      doc.text(`Training records: ${evaluation.datasetRecords}; holdout records: ${evaluation.holdoutRecords}`);
+      doc.text(`Isolation Forest holdout flagged: ${evaluation.holdoutFlaggedCount} (${(evaluation.holdoutFlaggedFraction * 100).toFixed(1)}%); this is not a labeled accuracy metric.`);
+      doc.text(`K-Means clusters: ${analysis.mlClusters?.length || 0}; holdout silhouette: ${evaluation.kMeansHoldoutSilhouette === null ? 'unavailable' : evaluation.kMeansHoldoutSilhouette.toFixed(3)}.`);
+      doc.text(`Dataset label status: ${evaluation.labelAvailability}`);
+      doc.text(`Model artifact SHA-256: ${analysis.mlModel.artifactSha256 || 'not recorded'}`);
+      doc.text(`Feature groups: ${evaluation.featureGroups.join('; ')}`);
+    }
+    if (analysis.mlClusters?.length) {
+      addSectionHeader('5. K-Means Cluster Summary');
+      doc.font('Helvetica').fontSize(9.5).fillColor('#1E293B');
+      for (const cluster of analysis.mlClusters) doc.text(`Cluster ${cluster.clusterId}: ${cluster.recordCount} record(s)`);
+    }
+    if (analysis.anomalies.length > 0) {
+      addSectionHeader('6. Anomaly Findings and Evidence');
+      doc.font('Helvetica').fontSize(9.5).fillColor('#1E293B');
+      for (const finding of analysis.anomalies.slice(0, 20)) {
+        if (doc.y > 700) doc.addPage();
+        doc.text(`${finding.anomalyId} · ${finding.type} · score ${finding.score} · ${finding.timestamp || 'timestamp unavailable'}`);
+        doc.text(finding.description, { indent: 10 });
+        doc.text(finding.disclaimer, { indent: 10 });
+        doc.moveDown(0.25);
+      }
+    }
+
     // Category Breakdown
     if (analysis.categoryDistribution.length > 0) {
-      addSectionHeader('3. Error Categories');
+      addSectionHeader('7. Error Categories');
       doc.font('Helvetica').fontSize(10).fillColor('#1E293B');
       for (const cat of analysis.categoryDistribution) {
         doc.text(`• ${cat.name}: ${cat.count} record(s)`);
@@ -193,7 +242,7 @@ export async function generatePdfReportBuffer(
 
     // Component Breakdown
     if (analysis.componentAnalysis.length > 0) {
-      addSectionHeader('4. Component-Wise Analysis');
+      addSectionHeader('8. Component-Wise Analysis');
       doc.font('Helvetica').fontSize(9.5).fillColor('#1E293B');
       for (const comp of analysis.componentAnalysis.slice(0, 12)) {
         doc.text(
@@ -203,7 +252,7 @@ export async function generatePdfReportBuffer(
     }
 
     // Important Error & Warning Groups & Root-Cause Hypotheses
-    addSectionHeader('5. Detected Error & Warning Groups & Root-Cause Hypotheses');
+    addSectionHeader('9. Detected Error & Warning Groups & Root-Cause Hypotheses');
     if (analysis.rootCauseHypotheses.length === 0) {
       doc
         .font('Helvetica')
@@ -234,7 +283,7 @@ export async function generatePdfReportBuffer(
 
     // Candidate Incidents
     if (analysis.incidents.length > 0) {
-      addSectionHeader('6. Correlated Candidate Incidents');
+      addSectionHeader('10. Correlated Candidate Incidents');
       for (const inc of analysis.incidents.slice(0, 8)) {
         if (doc.y > 710) doc.addPage();
         doc
@@ -252,6 +301,11 @@ export async function generatePdfReportBuffer(
         doc.moveDown(0.4);
       }
     }
+
+    addSectionHeader('11. Limitations and Recommendations');
+    doc.font('Helvetica').fontSize(9.5).fillColor('#334155');
+    doc.text('The anomaly model is unsupervised and has no independent ground-truth labels in the training dataset. Anomaly scores and K-Means clusters are exploratory signals; manually review source log lines before acting. No model-derived feature importance or confirmed causal root cause is reported.');
+    doc.text('Recommendation: investigate the cited suspicious records alongside service health, deployment changes, and related system telemetry.');
 
     doc.end();
   });

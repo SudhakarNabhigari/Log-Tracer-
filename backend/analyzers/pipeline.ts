@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { saveAnalysis } from '../db/database.ts';
-import { extractLogContent } from '../parsers/fileExtractor.ts';
-import { parseLogLinesWithStats } from '../parsers/logParser.ts';
+import { extractLogContent, FileExtractionError } from '../parsers/fileExtractor.ts';
+import { hasIdentifiableLogRecord, parseLogLinesWithStats } from '../parsers/logParser.ts';
 import type {
   CompleteAnalysisResult,
   JobProgressState,
@@ -11,6 +11,7 @@ import type {
   ProcessingStage,
 } from '../types.ts';
 import { detectAnomalies } from './anomalyDetector.ts';
+import { predictWithSavedModels } from './mlService.ts';
 import { detectAndClassifyRecords } from './errorDetector.ts';
 import { correlateIncidents } from './incidentCorrelator.ts';
 import { groupSimilarErrors } from './nlpClusterer.ts';
@@ -57,36 +58,43 @@ const IMPLEMENTED_MODULE_DEFINITIONS: ModuleDefinition[] = [
     description: 'Classifies explicit and inferred errors, warnings, and problem domains.',
   },
   {
-    id: 'anomaly-detection',
+    id: 'ml-inference',
     order: 4,
-    name: 'Anomaly Detection',
-    sourceFile: 'backend/analyzers/anomalyDetector.ts',
-    description: 'Runs Isolation Forest outlier scoring, interval spikes, and component bursts.',
+    name: 'Saved ML Inference',
+    sourceFile: 'ml_backend/inference.py',
+    description: 'Applies the saved Isolation Forest and K-Means pipelines to parsed upload records.',
   },
   {
     id: 'nlp-clustering',
     order: 5,
     name: 'NLP Clustering',
     sourceFile: 'backend/analyzers/nlpClusterer.ts',
-    description: 'Groups recurring error signatures using TF-IDF and cosine similarity.',
+    description: 'Groups recurring issue signatures using TF-IDF alongside the saved K-Means assignments.',
+  },
+  {
+    id: 'anomaly-detection',
+    order: 6,
+    name: 'Anomaly Findings',
+    sourceFile: 'backend/analyzers/anomalyDetector.ts',
+    description: 'Maps saved Isolation Forest scores to source records and checks statistical time-window spikes.',
   },
   {
     id: 'incident-correlation',
-    order: 6,
+    order: 7,
     name: 'Incident Correlation',
     sourceFile: 'backend/analyzers/incidentCorrelator.ts',
     description: 'Correlates related failures by time window, component, and request trace IDs.',
   },
   {
     id: 'root-cause',
-    order: 7,
+    order: 8,
     name: 'Root Cause Analysis',
     sourceFile: 'backend/analyzers/rootCauseAnalyzer.ts',
     description: 'Synthesizes cautious, evidence-backed hypotheses and investigation steps.',
   },
   {
     id: 'summary-generation',
-    order: 8,
+    order: 9,
     name: 'Summary Generation',
     sourceFile: 'backend/analyzers/summaryGenerator.ts',
     description: 'Builds timeline buckets, component metrics, distributions, and narrative summary.',
@@ -228,6 +236,16 @@ export async function runAnalysisPipeline(params: {
     if (parsed.length === 0) {
       throw new Error('No readable log entries could be parsed from the uploaded file.');
     }
+    if (
+      extraction.fileType === 'pdf' &&
+      !hasIdentifiableLogRecord(parsed)
+    ) {
+      throw new FileExtractionError(
+        'The PDF contains text, but no recognizable log-record structure (such as timestamps, severity levels, process IDs, or structured log fields). Export a log-formatted PDF or upload the original LOG/TXT/CSV file.',
+        422,
+        'NO_IDENTIFIABLE_LOG_RECORDS'
+      );
+    }
     const parseMs = Math.max(1, Math.round(performance.now() - tParse));
     setModuleState(
       modules,
@@ -263,7 +281,26 @@ export async function runAnalysisPipeline(params: {
       detectMs
     );
 
-    // 4. NLP Clustering (runs before Anomaly Detection because Anomaly Detection uses IDF map and error groups)
+    // Apply saved ML preprocessing and models. Uploads never fit or retrain the models.
+    activeModuleId = 'ml-inference';
+    setModuleState(modules, 'ml-inference', 'PROCESSING', 'Applying saved Isolation Forest and K-Means models...', null);
+    if (jobId) {
+      updateJob(jobId, 'analyzing', 62, `Applying saved ML models to ${classified.length} records...`, modules);
+      await yieldEventLoop();
+    }
+    const tMl = performance.now();
+    const mlResult = await predictWithSavedModels(classified);
+    const mlMs = Math.max(1, Math.round(performance.now() - tMl));
+    const flaggedCount = mlResult.predictions.filter((prediction) => prediction.isAnomaly).length;
+    setModuleState(
+      modules,
+      'ml-inference',
+      'COMPLETED',
+      `${mlResult.model.name} ${mlResult.model.version} scored ${classified.length} record(s); flagged ${flaggedCount} exploratory outlier(s) and assigned ${mlResult.clusterSummary.length} cluster(s).`,
+      mlMs
+    );
+
+    // Group issue patterns before mapping outlier flags onto the resulting groups.
     activeModuleId = 'nlp-clustering';
     setModuleState(modules, 'nlp-clustering', 'PROCESSING', 'Computing TF-IDF similarity clusters...', null);
     if (jobId) {
@@ -277,7 +314,7 @@ export async function runAnalysisPipeline(params: {
       await yieldEventLoop();
     }
     const tCluster = performance.now();
-    const { errorGroups, warningGroups, allIssueGroups, idfMap } = groupSimilarErrors(classified);
+    const { errorGroups, warningGroups, allIssueGroups } = groupSimilarErrors(classified);
     const clusterMs = Math.max(1, Math.round(performance.now() - tCluster));
     setModuleState(
       modules,
@@ -296,17 +333,15 @@ export async function runAnalysisPipeline(params: {
 
     // 5. Anomaly Detection
     activeModuleId = 'anomaly-detection';
-    setModuleState(modules, 'anomaly-detection', 'PROCESSING', 'Running Isolation Forest & burst detection...', null);
+    setModuleState(modules, 'anomaly-detection', 'PROCESSING', 'Preparing record findings and statistical burst checks...', null);
     const tAnomaly = performance.now();
-    const anomalies = detectAnomalies(classified, idfMap, timeline, allIssueGroups);
+    const anomalies = detectAnomalies(classified, timeline, allIssueGroups, mlResult.predictions);
     const anomalyMs = Math.max(1, Math.round(performance.now() - tAnomaly));
     setModuleState(
       modules,
       'anomaly-detection',
       'COMPLETED',
-      classified.length < 12 && timeline.length < 4
-        ? `Evaluated ${classified.length} record(s) (below 12-record Isolation Forest threshold); ${anomalies.length} anomaly lead(s).`
-        : `Evaluated ${classified.length} record(s); flagged ${anomalies.length} exploratory anomaly lead(s).`,
+      `Saved Isolation Forest flagged ${flaggedCount} record(s); statistical burst checks added ${Math.max(0, anomalies.length - flaggedCount)} exploratory lead(s).`,
       anomalyMs
     );
 
@@ -410,6 +445,8 @@ export async function runAnalysisPipeline(params: {
       rootCauseHypotheses,
       incidents,
       anomalies,
+      mlModel: mlResult.model,
+      mlClusters: mlResult.clusterSummary,
       records: classified,
     };
 

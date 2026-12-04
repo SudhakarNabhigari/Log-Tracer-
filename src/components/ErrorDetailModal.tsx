@@ -177,6 +177,14 @@ export function ErrorDetailModal({
                         </span>
                       </>
                     )}
+                    {rec.mlPredictedCategory && (
+                      <>
+                        <span>·</span>
+                        <span className="text-violet-700 font-semibold">
+                          ML category {rec.mlPredictedCategory}{rec.mlPredictionConfidence === undefined ? '' : ` (${(rec.mlPredictionConfidence * 100).toFixed(0)}%)`}
+                        </span>
+                      </>
+                    )}
                   </div>
                   <pre className="text-xs font-mono text-[#10264D] whitespace-pre-wrap break-all leading-relaxed">
                     {rec.rawLine}

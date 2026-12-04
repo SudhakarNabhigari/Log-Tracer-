@@ -80,6 +80,9 @@ export interface ClassifiedLogRecord extends ParsedLogRecord {
   groupId: string | null;
   anomalyScore: number | null;
   isAnomaly: boolean;
+  mlClusterId?: number;
+  mlPredictedCategory?: string;
+  mlPredictionConfidence?: number;
 }
 
 export interface ErrorGroup {
@@ -153,6 +156,31 @@ export interface AnomalyFinding {
   description: string;
   evidenceLineNumbers: number[];
   disclaimer: string;
+}
+
+export interface MlModelSummary {
+  name: string;
+  version: string;
+  artifactSha256: string | null;
+  evaluationType: string;
+  threshold: number;
+  trainingEvaluation: {
+    datasetRecords: number;
+    validationRecords: number;
+    holdoutRecords: number;
+    holdoutFlaggedCount: number;
+    holdoutFlaggedFraction: number;
+    kMeansHoldoutSilhouette: number | null;
+    kMeansValidationSilhouette: number | null;
+    trainingSeconds: number;
+    labelAvailability: string;
+    featureGroups: string[];
+  };
+}
+
+export interface MlClusterSummary {
+  clusterId: number;
+  recordCount: number;
 }
 
 export interface TimelineBucket {
@@ -263,6 +291,8 @@ export interface CompleteAnalysisResult {
   rootCauseHypotheses: RootCauseHypothesis[];
   incidents: CandidateIncident[];
   anomalies: AnomalyFinding[];
+  mlModel?: MlModelSummary;
+  mlClusters?: MlClusterSummary[];
   records: ClassifiedLogRecord[];
 }
 

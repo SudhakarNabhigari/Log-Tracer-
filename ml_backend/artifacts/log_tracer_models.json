@@ -1,0 +1,56 @@
+{
+  "status": "ready",
+  "version": "log-tracer-unsupervised-1.0.0",
+  "trainedAt": "2026-12-04T16:02:15.301223+00:00",
+  "dataset": {
+    "name": "OpenStack_2k.log",
+    "records": 2000,
+    "sha256": "025a1bc64ff5b2ef4a4bda6c4ad5c5c5f18478b71cd1ad2b0676e01625629f2f",
+    "labels": "unlabeled"
+  },
+  "trainingMetrics": {
+    "evaluationType": "unsupervised exploratory evaluation; no ground-truth anomaly labels available",
+    "datasetRecords": 2000,
+    "trainRecords": 1206,
+    "validationRecords": 394,
+    "holdoutRecords": 400,
+    "splitMethod": "Grouped train/validation/test split targeting 60/20/20 record proportions by normalized message; duplicate signatures remain within one partition",
+    "partitionFractions": {
+      "train": 0.603,
+      "validation": 0.197,
+      "test": 0.2
+    },
+    "isolationForest": {
+      "algorithm": "Isolation Forest",
+      "trees": 300,
+      "contaminationAssumption": 0.05,
+      "threshold": -0.0,
+      "holdoutFlaggedCount": 0,
+      "holdoutFlaggedFraction": 0.0,
+      "interpretation": "Unsupervised score distribution only; not precision, recall, or accuracy."
+    },
+    "kMeans": {
+      "algorithm": "K-Means",
+      "clusters": 2,
+      "validationSilhouette": 0.466587,
+      "holdoutSilhouette": 0.289385,
+      "selectionMethod": "Selected cluster count using validation silhouette, then reported held-out test silhouette.",
+      "interpretation": "Silhouette measures geometric cluster separation only; it does not establish incident correctness."
+    },
+    "trainingSeconds": 1.303433,
+    "holdoutEvaluationSeconds": 2.076799,
+    "featureCount": 733,
+    "trainingAnomalyScoreMin": -0.08029522758955249,
+    "trainingAnomalyScoreMax": 0.030599261796098842,
+    "featureGroups": [
+      "TF-IDF word and bigram weights",
+      "component and severity one-hot values",
+      "message length, token counts, and repeated-message frequency",
+      "timestamp and interval features",
+      "issue-keyword indicator"
+    ],
+    "labelAvailability": "No independent ground-truth labels were present; supervised model comparison is not reported."
+  },
+  "supervisedEvaluation": null,
+  "artifactSha256": "87c986871f6b36d2fb8ad2188545338bb8a79cb6400061c96b2b518d4b31a5ed"
+}

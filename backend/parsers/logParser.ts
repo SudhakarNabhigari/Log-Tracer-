@@ -463,3 +463,10 @@ export function parseLogLinesWithStats(lines: ExtractedLine[]): {
 export function parseLogLines(lines: ExtractedLine[]): ParsedLogRecord[] {
   return parseLogLinesWithStats(lines).records;
 }
+
+export function hasIdentifiableLogRecord(records: ParsedLogRecord[]): boolean {
+  return records.some((record) =>
+    record.formatDetected !== 'unstructured' ||
+    Boolean(record.timestampRaw || record.levelRaw || record.pid || record.requestId || record.exceptionName)
+  );
+}

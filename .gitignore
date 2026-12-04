@@ -12,3 +12,13 @@ coverage/
 data/*.db
 data/*.db-shm
 data/*.db-wal
+data/development/
+data/**/*.pdf
+ml_backend/__pycache__/
+ml_backend/artifacts/*.joblib
+ml_backend/artifacts/*.tmp
+ml_backend/test-results/
+!ml_backend/artifacts/log_tracer_models.json
+!ml_backend/artifacts/log_tracer_models.joblib
+__pycache__/
+.pytest_cache/

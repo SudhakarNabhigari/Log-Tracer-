@@ -19,6 +19,7 @@ import {
   generateJsonReport,
   generatePdfReportBuffer,
 } from '../services/exportService.ts';
+import { fetchMlModels, fetchMlPerformance, trainMlModels } from '../analyzers/mlService.ts';
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
 
@@ -39,6 +40,30 @@ export function createApiRouter(): express.Router {
       service: 'log-tracer-api',
       timestamp: new Date().toISOString(),
     });
+  });
+
+  router.get('/models', async (_req, res) => {
+    try {
+      res.json(await fetchMlModels());
+    } catch (err) {
+      res.status(503).json({ error: err instanceof Error ? err.message : 'ML model status unavailable.' });
+    }
+  });
+
+  router.get('/model-performance', async (_req, res) => {
+    try {
+      res.json(await fetchMlPerformance());
+    } catch (err) {
+      res.status(503).json({ error: err instanceof Error ? err.message : 'Model evaluation unavailable.' });
+    }
+  });
+
+  router.post('/models/train', async (_req, res) => {
+    try {
+      res.json(await trainMlModels());
+    } catch (err) {
+      res.status(422).json({ error: err instanceof Error ? err.message : 'Model training failed.' });
+    }
   });
 
   router.get('/pipeline/modules', (_req, res) => {
@@ -63,6 +88,12 @@ export function createApiRouter(): express.Router {
     res.json({ analyses: history });
   });
 
+  router.get('/documents', (req, res) => {
+    const limitParam = Number(req.query.limit || 50);
+    const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 200) : 50;
+    res.json({ documents: listAnalyses(limit) });
+  });
+
   router.get('/jobs/:jobId', (req, res) => {
     const job = getJobProgress(req.params.jobId);
     if (!job) {
@@ -72,7 +103,7 @@ export function createApiRouter(): express.Router {
     res.json(job);
   });
 
-  router.post('/analyze', (req, res) => {
+  router.post(['/analyze', '/upload'], (req, res) => {
     upload.single('file')(req, res, async (uploadErr: unknown) => {
       if (uploadErr) {
         if (uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE') {
@@ -167,6 +198,32 @@ export function createApiRouter(): express.Router {
       return;
     }
     res.json(analysis);
+  });
+
+  router.get('/documents/:analysisId', (req, res) => {
+    const analysis = getAnalysisById(req.params.analysisId);
+    if (!analysis) {
+      res.status(404).json({ error: 'Document analysis not found.' });
+      return;
+    }
+    res.json(analysis);
+  });
+
+  router.get('/reports/:analysisId', async (req, res) => {
+    const analysis = getAnalysisById(req.params.analysisId);
+    if (!analysis) {
+      res.status(404).json({ error: 'Analysis not found.' });
+      return;
+    }
+    try {
+      const pdfBuffer = await generatePdfReportBuffer(analysis);
+      const safeBase = analysis.fileName.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/\.[^.]+$/, '');
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeBase || 'log_tracer'}_report.pdf"`);
+      res.send(pdfBuffer);
+    } catch {
+      res.status(500).json({ error: 'Failed to generate PDF report.' });
+    }
   });
 
   router.get('/analysis/:analysisId/errors', (req, res) => {
@@ -284,7 +341,7 @@ export function createApiRouter(): express.Router {
     }
   });
 
-  router.post('/analysis/:analysisId/rerun', async (req, res) => {
+  router.post(['/analysis/:analysisId/rerun', '/analyze/:analysisId'], async (req, res) => {
     const source = getAnalysisSourcePayload(req.params.analysisId);
     if (!source) {
       res.status(404).json({
