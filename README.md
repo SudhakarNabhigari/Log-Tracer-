@@ -19,7 +19,7 @@ The app uses `data/log_tracer_app.db` as its writable database. The original `da
 
 ## Model training
 
-The available OpenStack source log was recovered from a saved analysis payload and copied to `data/development/OpenStack_2k.log`; the original database was not modified. The development data folder is ignored by Git. The model artifact records the dataset SHA-256, source record count, train/holdout split, training time, algorithm settings, and unsupervised evaluation diagnostics.
+The available OpenStack source log was recovered from a saved analysis payload and copied to `data/development/OpenStack_2k.log`; the original database was not modified. It matches the filename and 2,000-record shape of the public [LogHub OpenStack 2K sample](https://github.com/logpai/loghub/blob/master/OpenStack/OpenStack_2k.log). LogHub's [OpenStack dataset notes](https://github.com/logpai/loghub/blob/master/OpenStack/README.md) describe a CloudLab-generated research dataset containing normal and failure-injected abnormal logs. The development data folder is ignored by Git. The committed model artifact contains fitted estimators, vectorizer vocabulary, and dataset metadata; an audit confirmed it does not contain raw log lines or a copy of the source file. Its metadata records the source SHA-256, record count, train/validation/test split, training time, algorithm settings, and unsupervised evaluation diagnostics.
 
 To retrain locally when that source copy is available:
 
